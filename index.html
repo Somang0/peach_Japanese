@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#ff8f7b" />
+  <meta name="description" content="JLPT N5~N1 일본어·한자 학습 사이트. 짧은 학습, SRS 복습, 한자·단어·문법·가나 연습." />
+  <title>복숭아 일본어 · Peach Japanese</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#home" aria-label="홈">
+        <span class="brand-mark" aria-hidden="true">🍑</span>
+        <span><strong>복숭아 일본어</strong><small>Peach Japanese</small></span>
+      </a>
+
+      <div class="level-switch" aria-label="JLPT 레벨 선택">
+        <span class="eyebrow">학습 레벨</span>
+        <div class="level-buttons" id="levelButtons"></div>
+        <p class="tiny">JLPT 공식 고정 어휘·한자표가 아닌 학습용 추천 분류입니다.</p>
+      </div>
+
+      <nav class="side-nav" id="sideNav">
+        <button data-view="home" class="nav-item active"><span>⌂</span>오늘</button>
+        <button data-view="learn" class="nav-item"><span>▶</span>5분 학습</button>
+        <button data-view="kanji" class="nav-item"><span>字</span>한자</button>
+        <button data-view="vocab" class="nav-item"><span>あ</span>단어</button>
+        <button data-view="grammar" class="nav-item"><span>文</span>문법</button>
+        <button data-view="kana" class="nav-item"><span>かな</span>가나</button>
+        <button data-view="review" class="nav-item"><span>↻</span>복습</button>
+        <button data-view="quiz" class="nav-item"><span>✓</span>퀴즈</button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="streak-mini"><span>🔥</span><div><b id="sideStreak">0일</b><small>연속 학습</small></div></div>
+        <button class="ghost small" id="themeToggle" type="button">🌙 다크모드</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-btn mobile-only" id="menuBtn" aria-label="메뉴 열기">☰</button>
+        <div>
+          <p class="eyebrow" id="pageEyebrow">오늘의 학습</p>
+          <h1 id="pageTitle">こんにちは, 오늘도 한 걸음.</h1>
+        </div>
+        <div class="top-actions">
+          <button class="search-btn" id="globalSearchBtn"><span>⌕</span><span class="search-label">한자·단어 검색</span><kbd>/</kbd></button>
+          <button class="avatar" title="로컬 학습 기록">桃</button>
+        </div>
+      </header>
+
+      <div class="content" id="app"></div>
+
+      <footer>
+        <span>🍑 복숭아 일본어</span>
+        <span>JLPT N5 → N1 · local-first study</span>
+        <span class="version">v1</span>
+      </footer>
+    </main>
+  </div>
+
+  <nav class="bottom-nav" aria-label="모바일 메뉴">
+    <button data-view="home" class="active"><span>⌂</span><small>오늘</small></button>
+    <button data-view="learn"><span>▶</span><small>학습</small></button>
+    <button data-view="kanji"><span>字</span><small>한자</small></button>
+    <button data-view="review"><span>↻</span><small>복습</small></button>
+    <button data-view="quiz"><span>✓</span><small>퀴즈</small></button>
+  </nav>
+
+  <div class="overlay" id="overlay"></div>
+  <dialog id="detailDialog" class="detail-dialog"></dialog>
+  <dialog id="searchDialog" class="search-dialog"></dialog>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
