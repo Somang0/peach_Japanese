@@ -1,5 +1,5 @@
-const CACHE='peach-japanese-v8-appshell';
-const APP=['./','./index.html','./style.css','./data.js','./app.js','./favicon.svg','./manifest.webmanifest','./DATA-LICENSE.md'];
+const CACHE='peach-japanese-v9-debug-appshell';
+const APP=['./','./index.html','./style.css?v=9-debug','./data.js?v=9-debug','./app.js?v=9-debug','./kanji-integrated.json','./favicon.svg','./manifest.webmanifest','./DATA-LICENSE.md'];
 
 self.addEventListener('install',event=>{
   event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(APP)));

@@ -3,8 +3,8 @@
 
   const $ = (s, el=document) => el.querySelector(s);
   const $$ = (s, el=document) => [...el.querySelectorAll(s)];
-  const storeKey = 'peachJapaneseV8';
-  const legacyStoreKeys = ['peachJapaneseV7','peachJapaneseV6','peachJapaneseV2','peachJapaneseV1'];
+  const storeKey = 'peachJapaneseV9';
+  const legacyStoreKeys = ['peachJapaneseV8','peachJapaneseV7','peachJapaneseV6','peachJapaneseV2','peachJapaneseV1'];
   const CACHE_TTL = 1000 * 60 * 60 * 24 * 30;
   const PAGE_SIZE = 80;
   const FETCH_TIMEOUT = 12000;
@@ -147,14 +147,17 @@
     datasets:{}, status:{}, audit:null,
     normalize(char, raw={}){
       const local=curatedByChar.get(char);
-      const rawJlptNum = raw.jlpt_new ?? (local?.level ? Number(local.level.slice(1)) : null);
+      const explicitStudyLevel = /^N[1-5]$/.test(String(raw.study_level || '')) ? String(raw.study_level) : null;
+      const rawJlptNum = raw.jlpt_new ?? (explicitStudyLevel ? Number(explicitStudyLevel.slice(1)) : (local?.level ? Number(local.level.slice(1)) : null));
       return {
         id: local?.id || `kd-${char.codePointAt(0).toString(16)}`,
         char,
-        level: rawJlptNum ? `N${rawJlptNum}` : (local?.level || null),
-        sourceLevel: rawJlptNum ? `N${rawJlptNum}` : (local?.level || null),
-        meaning: local?.meaning || (raw.meanings || []).slice(0,4).join(' · ') || '뜻 정보 없음',
-        meaningKo: local?.meaning || '',
+        level: explicitStudyLevel || (rawJlptNum ? `N${rawJlptNum}` : (local?.level || null)),
+        sourceLevel: explicitStudyLevel || (rawJlptNum ? `N${rawJlptNum}` : (local?.level || null)),
+        sourceStudyLevel: explicitStudyLevel,
+        sourceStudyOrder: Number(raw.study_order) || null,
+        meaning: local?.meaning || raw.meaning_ko || (raw.meanings || []).slice(0,4).join(' · ') || '뜻 정보 없음',
+        meaningKo: local?.meaning || raw.meaning_ko || '',
         meaningsEn: raw.meanings || [],
         on: (raw.readings_on || []).join('・') || local?.on || '',
         kun: (raw.readings_kun || []).join('・') || local?.kun || '',
@@ -163,9 +166,10 @@
         stroke: raw.strokes ?? local?.stroke ?? null,
         grade: raw.grade ?? null,
         freq: raw.freq ?? null,
+        sourceNo: Number(raw.source_no) || null,
         mnemonic: local?.mnemonic || '',
         examples: local?.examples || [],
-        source:'KANJIDIC',
+        source: raw.meaning_ko ? 'integrated-local' : 'KANJIDIC',
         type:'kanji'
       };
     },
@@ -180,9 +184,10 @@
       if(this.datasets[scope] && !force) return this.datasets[scope];
       const config=PEACH_DATA.kanjiSources?.[scope];
       if(!config) return this.starter();
+      const cacheKey=config.cacheKey || scope;
       this.status[scope]='loading';
       this.lastError=null;
-      const cached=await cacheGet(scope);
+      const cached=await cacheGet(cacheKey);
       const cacheValid=cached?.data && this.validateRaw(cached.data,scope);
       if(cacheValid && !force && Date.now()-Number(cached.savedAt||0) < CACHE_TTL){
         this.datasets[scope]=this.convert(cached.data,scope);
@@ -197,8 +202,8 @@
         const raw=await res.json();
         if(!this.validateRaw(raw,scope)) throw new Error(`${scope} 데이터 개수/형식 검증 실패 (${Object.keys(raw||{}).length})`);
         this.datasets[scope]=this.convert(raw,scope);
-        this.status[scope]='online';
-        cacheSet(scope,{savedAt:Date.now(),data:raw});
+        this.status[scope]=config.bundled?'bundled':'online';
+        cacheSet(cacheKey,{savedAt:Date.now(),data:raw});
         return this.datasets[scope];
       } catch(err){
         this.lastError=err?.name==='AbortError'?'데이터 서버 응답 시간이 초과됐어요.':String(err?.message||err);
@@ -218,6 +223,19 @@
       return scope==='joyo' ? this.assignStudyLevels(items) : items;
     },
     assignStudyLevels(items){
+      // 번들된 통합 JSON에 1~2,136 학습 순서가 있으면 그 분류를 우선 사용한다.
+      // 그렇지 않은 KANJIDIC 계열 데이터는 기존처럼 JLPT 힌트·학년·빈도·획수로 재배정한다.
+      const uniqueByChar=[...new Map(items.map(x=>[x.char,x])).values()];
+      const hasExplicitOrder=uniqueByChar.length===JLPT_TARGET_TOTAL && uniqueByChar.every(x=>x.sourceStudyLevel && x.sourceStudyOrder);
+      if(hasExplicitOrder){
+        const ordered=uniqueByChar.sort((a,b)=>a.sourceStudyOrder-b.sourceStudyOrder);
+        const counts=Object.fromEntries(JLPT_LEVELS.map(l=>[l,ordered.filter(x=>x.sourceStudyLevel===l).length]));
+        const ok=JLPT_LEVELS.every(l=>counts[l]===JLPT_TARGETS[l]) && new Set(ordered.map(x=>x.sourceStudyOrder)).size===JLPT_TARGET_TOTAL;
+        ordered.forEach(x=>{x.level=x.sourceStudyLevel;x.studyLevel=x.sourceStudyLevel;x.studyOrder=x.sourceStudyOrder;x.levelSource='integrated-reference-order';});
+        this.audit={ok,total:ordered.length,expected:JLPT_TARGET_TOTAL,counts,targets:{...JLPT_TARGETS},source:'integrated-local'};
+        if(ok) return ordered;
+        console.warn('[Peach Japanese] 통합 한자 분포 검증 실패. 자동 재배정을 시도합니다.',this.audit);
+      }
       // 공개 데이터의 JLPT 힌트를 최대한 보존하면서, 같은 레벨 안에서는
       // 학교 학년 → 사용 빈도 → 획수 순으로 쉬운 글자를 앞에 둔다.
       // 그 전체 난이도 순서를 목표 개수만큼 잘라 2,136자를 정확히 한 번씩 배정한다.
@@ -232,7 +250,7 @@
         (a.stroke??99)-(b.stroke??99) ||
         a.char.localeCompare(b.char,'ja');
 
-      const unique=[...new Map(items.map(x=>[x.char,x])).values()].sort(easeSort);
+      const unique=uniqueByChar.sort(easeSort);
       if(unique.length!==JLPT_TARGET_TOTAL){
         console.warn(`[Peach Japanese] 상용한자 데이터가 ${JLPT_TARGET_TOTAL}자가 아니라 ${unique.length}자입니다. 정확 분포 배정을 건너뜁니다.`);
         this.audit={
@@ -450,6 +468,7 @@
 
   function kanjiStatusText(scope){
     const s=KanjiStore.status[scope];
+    if(s==='bundled') return '앱 내장 2,136자';
     if(s==='online') return '온라인 최신 데이터';
     if(s==='cached') return '브라우저 캐시';
     if(s==='stale-cache') return '오프라인 캐시';
@@ -506,7 +525,7 @@
     if(kanjiUi.scope==='level') items=items.filter(x=>x.level===kanjiUi.level);
     const q=kanjiUi.query.trim().toLowerCase();
     if(q) items=items.filter(x=>[x.char,x.meaning,x.meaningKo,...x.meaningsEn,...x.onList,...x.kunList].join(' ').toLowerCase().includes(q));
-    if(kanjiUi.sort==='frequency') items.sort((a,b)=>(a.freq??99999)-(b.freq??99999) || a.stroke-b.stroke);
+    if(kanjiUi.sort==='frequency') items.sort((a,b)=>(a.freq??99999)-(b.freq??99999) || (a.studyOrder??99999)-(b.studyOrder??99999) || (a.stroke??99)-(b.stroke??99));
     if(kanjiUi.sort==='strokes') items.sort((a,b)=>(a.stroke??99)-(b.stroke??99) || (a.freq??99999)-(b.freq??99999));
     if(kanjiUi.sort==='grade') items.sort((a,b)=>(a.grade??99)-(b.grade??99) || (a.freq??99999)-(b.freq??99999));
     if(kanjiUi.sort==='char') items.sort((a,b)=>a.char.localeCompare(b.char,'ja'));
@@ -533,7 +552,7 @@
       <div class="section-head"><div><h2>${items.length.toLocaleString()}자 찾음</h2><p>카드를 누르면 읽기·뜻·획수·빈도·메모·직접 쓰기를 볼 수 있어요.</p></div><span>${kanjiUi.page} / ${pages} 페이지</span></div>
       <section class="kanji-grid" id="kanjiGrid">${shown.map(kanjiCard).join('') || `<div class="empty">검색 결과가 없어요.</div>`}</section>
       ${pagination(kanjiUi.page,pages)}
-      <p class="data-note">※ JLPT는 공식 고정 한자 목록을 공개하지 않습니다. v8의 N5~N1은 상용한자 2,136자를 103/181/324/415/1,113자로 빠짐없이 나눈 학습용 참고 분류입니다. KANJIDIC 원 데이터의 뜻은 영어이며, 직접 큐레이션한 일부 기본 한자는 한국어 뜻을 함께 표시합니다.</p>`;
+      <p class="data-note">※ JLPT는 공식 고정 한자 목록을 공개하지 않습니다. v9의 N5~N1은 업로드된 통합 JSON의 1~2,136 학습 순서를 참고해 103/181/324/415/1,113자로 나눈 학습용 참고 분류입니다. 로컬 통합 데이터의 기본 뜻·읽기를 우선 표시하고, 전체 사전은 KANJIDIC 계열 데이터를 사용합니다.</p>`;
 
     const retryBtn=$('#retryKanjiData',app); if(retryBtn) retryBtn.onclick=async()=>{retryBtn.disabled=true;retryBtn.textContent='불러오는 중…';KanjiStore.datasets[scopeKey]=null;await KanjiStore.load(scopeKey,true);renderKanjiLoaded(app);};
     $$('[data-scope]',app).forEach(b=>b.onclick=()=>{kanjiUi.scope=b.dataset.scope;kanjiUi.page=1;renderKanji(app);});
@@ -575,7 +594,7 @@
       <div class="detail-actions"><button class="primary" id="markLearned">${progress.learned[key]?'✓ 학습 완료':'학습 완료로 표시'}</button><button class="ghost" id="favoriteKanji">${progress.favorites[key]?'★ 즐겨찾기':'☆ 즐겨찾기'}</button><button class="ghost" id="speakKanji">🔊 읽기</button><button class="ghost" id="loadWords">語 관련 단어</button><button class="ghost" id="toggleWrite">✍ 직접 쓰기</button></div>
       <div id="relatedWords"></div>
       <div class="write-box" id="writeBox" hidden><canvas class="write-canvas" id="writeCanvas"></canvas><div class="detail-actions"><button class="ghost small" id="clearCanvas">지우기</button><button class="ghost small" id="showGuide">가이드 글자</button></div></div>
-      <p class="data-note">한자 사전 정보: KANJIDIC/EDRDG. JLPT 레벨은 비공식 학습 분류.</p>
+      <p class="data-note">상용한자 기본 뜻·읽기: 로컬 통합 참고 데이터 · 전체 사전/추가 메타데이터: KANJIDIC/EDRDG. JLPT 레벨은 비공식 학습 분류.</p>
     </div>`;
     $('.close-btn',dlg).onclick=()=>dlg.close();
     $('#speakKanji',dlg).onclick=()=>speak(x.onList?.[0] || x.kunList?.[0] || x.char);
@@ -627,18 +646,20 @@
 
   function setupCanvas(canvas,char){
     const ratio=Math.max(1,window.devicePixelRatio||1), rect=canvas.getBoundingClientRect();
-    canvas.width=Math.max(300,rect.width)*ratio; canvas.height=300*ratio;
-    const ctx=canvas.getContext('2d'); ctx.scale(ratio,ratio); ctx.lineCap='round'; ctx.lineJoin='round'; ctx.lineWidth=7;
-    let drawing=false, guide=false;
-    const pos=e=>{const r=canvas.getBoundingClientRect(),p=e.touches?.[0]||e;return{x:p.clientX-r.left,y:p.clientY-r.top}};
-    const start=e=>{drawing=true;const p=pos(e);ctx.beginPath();ctx.moveTo(p.x,p.y);e.preventDefault();};
-    const move=e=>{if(!drawing)return;const p=pos(e);ctx.lineTo(p.x,p.y);ctx.stroke();e.preventDefault();};
-    const end=()=>drawing=false;
+    const cssWidth=Math.max(300,Math.round(rect.width||300)), cssHeight=Math.max(220,Math.round(rect.height||260));
+    canvas.width=cssWidth*ratio; canvas.height=cssHeight*ratio;
+    const ctx=canvas.getContext('2d'); ctx.scale(ratio,ratio); ctx.lineCap='round'; ctx.lineJoin='round'; ctx.lineWidth=7; ctx.strokeStyle='#222';
+    let drawing=false, guide=false, pointerId=null;
+    const pos=e=>{const r=canvas.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
+    const start=e=>{pointerId=e.pointerId;canvas.setPointerCapture?.(e.pointerId);drawing=true;const p=pos(e);ctx.beginPath();ctx.moveTo(p.x,p.y);e.preventDefault();};
+    const move=e=>{if(!drawing||pointerId!==e.pointerId)return;const p=pos(e);ctx.lineTo(p.x,p.y);ctx.stroke();e.preventDefault();};
+    const end=e=>{if(pointerId!=null&&e?.pointerId!=null&&pointerId!==e.pointerId)return;drawing=false;if(pointerId!=null)canvas.releasePointerCapture?.(pointerId);pointerId=null;};
     canvas.style.touchAction='none';
     canvas.onpointerdown=start; canvas.onpointermove=move; canvas.onpointerup=end; canvas.onpointercancel=end; canvas.onpointerleave=end;
     const host=canvas.closest('.write-box')||document;
-    $('#clearCanvas',host).onclick=()=>{ctx.clearRect(0,0,canvas.width/ratio,canvas.height/ratio);};
-    $('#showGuide',host).onclick=()=>{guide=!guide;ctx.clearRect(0,0,canvas.width/ratio,canvas.height/ratio);if(guide){ctx.save();ctx.globalAlpha=.12;ctx.font='220px serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(char,(canvas.width/ratio)/2,150);ctx.restore();}};
+    const clear=()=>ctx.clearRect(0,0,cssWidth,cssHeight);
+    $('#clearCanvas',host).onclick=clear;
+    $('#showGuide',host).onclick=()=>{guide=!guide;clear();if(guide){ctx.save();ctx.globalAlpha=.12;ctx.fillStyle='#222';ctx.font=`${Math.min(cssHeight*.78,220)}px serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(char,cssWidth/2,cssHeight/2);ctx.restore();}};
   }
 
   function renderVocab(app){
@@ -892,7 +913,7 @@
     </section>`;
     $('#exportBackup').onclick=()=>{
       progress.lastBackupAt=new Date().toISOString();save();
-      downloadText(`peach-japanese-backup-${today()}.json`,JSON.stringify({app:'Peach Japanese',version:8,exportedAt:new Date().toISOString(),progress},null,2));
+      downloadText(`peach-japanese-backup-${today()}.json`,JSON.stringify({app:'Peach Japanese',version:9,exportedAt:new Date().toISOString(),progress},null,2));
     };
     $('#backupGoal').onchange=e=>{progress.dailyGoal=Number(e.target.value);save();};
     $('#importBackup').onchange=async e=>{
@@ -907,12 +928,21 @@
 
   function renderSources(app){
     title('데이터 출처','Sources & licence');
-    app.innerHTML=`<section class="card sources-card"><p class="eyebrow">KANJI DATA</p><h2>어디서 가져온 데이터인가요?</h2><p>복숭아 일본어 v8의 대량 한자 사전은 EDRDG의 KANJIDIC 계열 데이터를 JSON으로 변환한 공개 데이터셋을 브라우저에서 불러옵니다. 앱에서는 WaniKani 파생 필드는 사용하지 않고, 글자·획수·학교 학년·빈도·일본어 읽기·KANJIDIC 뜻 같은 핵심 필드만 사용합니다.</p><div class="source-list"><div><b>EDRDG · KANJIDIC2</b><span>한자 읽기·뜻·획수·빈도 등의 원 데이터</span><code>CC BY-SA 4.0</code></div><div><b>davidluzgouveia/kanji-data</b><span>KANJIDIC 기반 JSON 변환 및 JLPT 참고 분류</span><code>GitHub 공개 데이터</code></div><div><b>JLPT 공식 안내</b><span>2010년 이후 공식 고정 어휘·한자 목록은 공개하지 않음</span><code>레벨은 참고용</code></div><div><b>일본어 한자 공부방</b><span>N5 103 / N4 181 / N3 324 / N2 415 / N1 1,113의 개수 분포만 UX 참고</span><code>목록·해설 미복제</code></div></div><p class="data-note">상세 저작권·출처 문구는 함께 제공되는 DATA-LICENSE.md를 확인하세요. 원 데이터의 한국어 번역이 공식 제공되는 것은 아니므로, v8에서 한국어 뜻은 직접 큐레이션된 기본 한자에 우선 표시하고 나머지는 KANJIDIC 영문 뜻을 명확히 구분해 보여줍니다.</p></section>`;
+    app.innerHTML=`<section class="card sources-card"><p class="eyebrow">KANJI DATA</p><h2>어디서 가져온 데이터인가요?</h2><p>복숭아 일본어 v9는 상용한자 2,136자를 앱에 포함된 정규화 JSON에서 먼저 불러옵니다. 업로드된 통합 JSON에서는 글자·1~2,136 학습 순서·기본 한국어 뜻·음독/훈독처럼 학습에 필요한 사실 정보만 정리해 사용하고, 긴 모양 해설이나 상세 설명 원문은 앱 번들에 복제하지 않았습니다. 전체 13k+ 사전은 KANJIDIC 계열 공개 데이터를 사용합니다.</p><div class="source-list"><div><b>로컬 통합 한자 JSON</b><span>상용한자 2,136자 · 학습 순서 · 기본 뜻 · 읽기</span><code>앱 내 정규화 데이터</code></div><div><b>EDRDG · KANJIDIC2</b><span>전체 한자 사전의 읽기·뜻·획수·빈도 등의 원 데이터</span><code>CC BY-SA 4.0</code></div><div><b>davidluzgouveia/kanji-data</b><span>KANJIDIC 기반 전체 13k+ JSON 변환</span><code>GitHub 공개 데이터</code></div><div><b>JLPT 공식 안내</b><span>2010년 이후 공식 고정 어휘·한자 목록은 공개하지 않음</span><code>레벨은 참고용</code></div></div><p class="data-note">상세 출처와 재배포 주의사항은 DATA-LICENSE.md를 확인하세요. N5 103 / N4 181 / N3 324 / N2 415 / N1 1,113은 학습용 참고 분류이며 공식 JLPT 목록이 아닙니다.</p></section>`;
   }
 
   function openMenu(){ $('#sidebar').classList.add('open'); $('#overlay').classList.add('show'); }
   function closeMenu(){ $('#sidebar').classList.remove('open'); $('#overlay').classList.remove('show'); }
-  function applyTheme(){ document.body.classList.toggle('dark',progress.theme==='dark'); $('#themeToggle').textContent=progress.theme==='dark'?'☀️ 라이트모드':'🌙 다크모드'; }
+  function applyTheme(){
+    const dark=progress.theme==='dark';
+    document.body.classList.toggle('dark',dark);
+    document.documentElement.style.colorScheme=dark?'dark':'light';
+    const meta=$('meta[name="theme-color"]'); if(meta) meta.setAttribute('content',dark?'#1d1a1a':'#ff8f7b');
+    const side=$('#themeToggle'), quick=$('#quickThemeToggle');
+    if(side){side.textContent=dark?'☀️ 라이트모드':'🌙 다크모드';side.setAttribute('aria-pressed',String(dark));}
+    if(quick){quick.textContent=dark?'☀️':'🌙';quick.title=dark?'라이트모드로 전환':'다크모드로 전환';quick.setAttribute('aria-pressed',String(dark));}
+  }
+  function toggleTheme(){ progress.theme=progress.theme==='dark'?'light':'dark'; save(); applyTheme(); }
   function setupPwa(){
     const btn=$('#installBtn');
     window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;if(btn)btn.hidden=false;});
@@ -933,7 +963,7 @@
     $$('.nav-item,.bottom-nav button').forEach(b=>b.onclick=()=>setView(b.dataset.view));
     $$('[data-go]',document).forEach(b=>{ if(b.closest('#app'))return; b.onclick=e=>{e.preventDefault();setView(b.dataset.go);}; });
     $('#menuBtn').onclick=openMenu; $('#overlay').onclick=closeMenu; $('#globalSearchBtn').onclick=openSearch;
-    $('#themeToggle').onclick=()=>{progress.theme=progress.theme==='dark'?'light':'dark';save();applyTheme();};
+    $('#themeToggle').onclick=toggleTheme; const quickTheme=$('#quickThemeToggle'); if(quickTheme) quickTheme.onclick=toggleTheme;
     setupPwa();
     document.addEventListener('keydown',e=>{if(e.key==='/'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){e.preventDefault();openSearch();}if(e.key==='Escape')closeMenu();});
   }

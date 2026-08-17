@@ -8,7 +8,7 @@
   <title>복숭아 일본어 · Peach Japanese</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=9-debug" />
 </head>
 <body>
   <div class="app-shell">
@@ -56,6 +56,7 @@
         </div>
         <div class="top-actions">
           <button class="search-btn" id="globalSearchBtn"><span>⌕</span><span class="search-label">한자·단어 검색</span><kbd>/</kbd></button>
+          <button class="icon-btn theme-quick" id="quickThemeToggle" type="button" aria-label="다크모드 전환" aria-pressed="false" title="다크모드로 전환">🌙</button>
           <button class="avatar" title="로컬 학습 기록">桃</button>
         </div>
       </header>
@@ -64,8 +65,8 @@
 
       <footer>
         <span>🍑 복숭아 일본어</span>
-        <span>Kanji data: KANJIDIC/EDRDG · CC BY-SA 4.0</span>
-        <span class="version">v8-debug</span>
+        <span>상용한자: 로컬 통합 참고 · 전체 사전: KANJIDIC/EDRDG</span>
+        <span class="version">v9-debug</span>
       </footer>
     </main>
   </div>
@@ -82,7 +83,7 @@
   <dialog id="detailDialog" class="detail-dialog"></dialog>
   <dialog id="searchDialog" class="search-dialog"></dialog>
 
-  <script src="data.js"></script>
-  <script src="app.js"></script>
+  <script src="data.js?v=9-debug"></script>
+  <script src="app.js?v=9-debug"></script>
 </body>
 </html>

@@ -1,5 +1,20 @@
 # Changelog
 
+## v9-debug
+- 사용자 제공 통합 한자 JSON 정규화: 2,141행 → 빈 항목 4개 제거 + `真` 중복 제거 → 고유 2,136자
+- 원본 `no` 1~2,136 연속성 및 중복 검증
+- N5 103 / N4 181 / N3 324 / N2 415 / N1 1,113 학습 분포를 로컬 데이터에서 직접 검증
+- `PEACH_DATA.kanjiSources.jouyou` 오타를 앱이 실제 사용하는 `joyo`로 수정
+- `kanji-integrated.json`을 앱에 번들링해 상용한자 기본 뜻·음독·훈독을 오프라인/원격 실패 상황에서도 사용
+- 상단/모바일 빠른 다크모드 토글 추가 및 다크모드 대비 보강
+- v8 → v9 localStorage 자동 마이그레이션
+- PWA cache name 및 CSS/JS cache-buster를 v9-debug로 변경
+- v8 IndexedDB의 기존 `joyo` 캐시와 충돌하지 않도록 v9 전용 `joyo-v9-integrated` 캐시 키 사용
+- 서비스워커 앱 셸에 `kanji-integrated.json` 추가
+- JS 문법, JSON 파싱, 스타터/단어/문법/가나 중복 검사를 다시 수행
+- 헤드리스 Chromium DOM 테스트로 2,136 검증, 레벨별 개수, 검색/상세, 다크모드, 모바일 UI 확인
+
+
 ## v8-debug
 - 손상된 localStorage/백업 데이터 자동 복구 및 정규화
 - 상용한자 원격 로딩 timeout + 2,136자 데이터 검증 + 재시도 UI
