@@ -1,0 +1,14 @@
+{
+  "name": "복숭아 일본어 · Peach Japanese",
+  "short_name": "복숭아 일본어",
+  "description": "JLPT N5~N1 일본어·한자 학습, SRS, 약점 복습, 퀴즈",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fffaf7",
+  "theme_color": "#ff8f7b",
+  "icons": [
+    {"src":"favicon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}
+  ]
+}

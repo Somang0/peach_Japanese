@@ -7,6 +7,7 @@
   <meta name="description" content="JLPT N5~N1 일본어·한자 학습 사이트. 한자→단어→문법→퀴즈→SRS 코스와 상용한자·KANJIDIC 전체 검색." />
   <title>복숭아 일본어 · Peach Japanese</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="manifest" href="manifest.webmanifest" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -32,12 +33,16 @@
         <button data-view="grammar" class="nav-item"><span>文</span>문법</button>
         <button data-view="kana" class="nav-item"><span>かな</span>가나</button>
         <button data-view="review" class="nav-item"><span>↻</span>SRS 복습</button>
+        <button data-view="weak" class="nav-item"><span>⚡</span>약점 노트</button>
         <button data-view="quiz" class="nav-item"><span>✓</span>퀴즈</button>
+        <button data-view="stats" class="nav-item"><span>▥</span>학습 통계</button>
+        <button data-view="backup" class="nav-item"><span>⇩</span>백업·복원</button>
         <button data-view="sources" class="nav-item"><span>ⓘ</span>데이터 출처</button>
       </nav>
 
       <div class="sidebar-foot">
         <div class="streak-mini"><span>🔥</span><div><b id="sideStreak">0일</b><small>연속 학습</small></div></div>
+        <button class="ghost small" id="installBtn" type="button" hidden>＋ 앱 설치</button>
         <button class="ghost small" id="themeToggle" type="button">🌙 다크모드</button>
       </div>
     </aside>
@@ -60,7 +65,7 @@
       <footer>
         <span>🍑 복숭아 일본어</span>
         <span>Kanji data: KANJIDIC/EDRDG · CC BY-SA 4.0</span>
-        <span class="version">v2</span>
+        <span class="version">v7</span>
       </footer>
     </main>
   </div>
@@ -70,7 +75,7 @@
     <button data-view="course"><span>道</span><small>코스</small></button>
     <button data-view="kanji"><span>字</span><small>한자</small></button>
     <button data-view="review"><span>↻</span><small>복습</small></button>
-    <button data-view="quiz"><span>✓</span><small>퀴즈</small></button>
+    <button data-view="weak"><span>⚡</span><small>약점</small></button>
   </nav>
 
   <div class="overlay" id="overlay"></div>

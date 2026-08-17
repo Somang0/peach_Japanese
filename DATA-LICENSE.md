@@ -35,3 +35,18 @@ When the user presses **관련 단어**, the app queries `kanjiapi.dev` for word
 - API: https://kanjiapi.dev/
 - Source project: https://github.com/onlyskin/kanjiapi.dev
 - JMdict/EDICT licence: https://www.edrdg.org/edrdg/licence.html
+
+## Core learning pack
+
+The Korean meanings, short explanations and example sentences in the built-in N5~N1 core vocabulary/grammar pack are app-authored study content. The level labels are study-oriented reference labels and are not presented as an official JLPT item list.
+
+Related words added by a learner from the kanji detail screen retain the JMdict/kanjiapi source context and may display an English gloss when no Korean gloss is available.
+
+
+## JLPT 학습용 분포 (v7)
+
+- 레벨별 목표 개수: N5 103 / N4 181 / N3 324 / N2 415 / N1 1,113 = 총 2,136자
+- 위 **개수 분포**는 일본어 한자 공부방(nihongokanji.com)의 공개 안내를 UX 참고값으로 확인했습니다.
+- 해당 사이트의 한자 배열, 해설, 페이지 문구, 번호 체계는 복제하지 않습니다.
+- 실제 한자 메타데이터는 KANJIDIC 계열 공개 데이터셋을 사용합니다.
+- JLPT 공식 기관은 고정 한자 목록을 공개하지 않으므로, 본 사이트의 N5~N1 배정은 학습용 참고 분류입니다.
