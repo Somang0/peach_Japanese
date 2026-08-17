@@ -3,10 +3,12 @@
 
   const $ = (s, el=document) => el.querySelector(s);
   const $$ = (s, el=document) => [...el.querySelectorAll(s)];
-  const storeKey = 'peachJapaneseV7';
-  const legacyStoreKeys = ['peachJapaneseV6','peachJapaneseV2','peachJapaneseV1'];
+  const storeKey = 'peachJapaneseV8';
+  const legacyStoreKeys = ['peachJapaneseV7','peachJapaneseV6','peachJapaneseV2','peachJapaneseV1'];
   const CACHE_TTL = 1000 * 60 * 60 * 24 * 30;
   const PAGE_SIZE = 80;
+  const FETCH_TIMEOUT = 12000;
+  let renderFailureCount = 0;
   const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
   const localDateKey = (d=new Date()) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
   const today = () => localDateKey();
@@ -32,28 +34,52 @@
 
   const curatedByChar = new Map((PEACH_DATA.kanji || []).map(x => [x.char, x]));
 
+  function safeParseStorage(key){
+    const raw=localStorage.getItem(key);
+    if(!raw) return null;
+    try { return JSON.parse(raw); }
+    catch(err){
+      console.warn(`[Peach Japanese] 손상된 저장 데이터를 복구합니다: ${key}`,err);
+      try {
+        localStorage.setItem(`${key}-corrupt-${Date.now()}`, raw.slice(0,250000));
+        localStorage.removeItem(key);
+      } catch {}
+      return null;
+    }
+  }
+  function isPlainObject(v){ return !!v && typeof v==='object' && !Array.isArray(v); }
   function loadProgress(){
     try {
-      const current = JSON.parse(localStorage.getItem(storeKey) || 'null');
+      const current=safeParseStorage(storeKey);
       if(current) return normalizeProgress(current);
       for(const key of legacyStoreKeys){
-        const old = JSON.parse(localStorage.getItem(key) || 'null');
+        const old=safeParseStorage(key);
         if(old){
-          const migrated = normalizeProgress(old);
-          localStorage.setItem(storeKey, JSON.stringify(migrated));
+          const migrated=normalizeProgress(old);
+          localStorage.setItem(storeKey,JSON.stringify(migrated));
           return migrated;
         }
       }
-    } catch {}
+    } catch(err){ console.warn('[Peach Japanese] 학습 기록 로드 실패',err); }
     return normalizeProgress({});
   }
   function normalizeProgress(raw={}){
+    if(!isPlainObject(raw)) raw={};
     const out={...defaultProgress,...raw};
-    out.learned=out.learned||{}; out.reviews=out.reviews||{}; out.notes=out.notes||{};
-    out.favorites=out.favorites||{}; out.dailyHistory=out.dailyHistory||{}; out.mistakes=out.mistakes||{};
-    out.quizStats={...defaultProgress.quizStats,...(out.quizStats||{})};
-    out.customVocab=out.customVocab||{}; out.sessions=Array.isArray(out.sessions)?out.sessions:[];
-    out.streakDates=Array.isArray(out.streakDates)?out.streakDates:[];
+    if(!PEACH_DATA?.levels?.[out.level]) out.level='N5';
+    out.learned=isPlainObject(out.learned)?out.learned:{};
+    out.reviews=isPlainObject(out.reviews)?out.reviews:{};
+    out.notes=isPlainObject(out.notes)?out.notes:{};
+    out.favorites=isPlainObject(out.favorites)?out.favorites:{};
+    out.dailyHistory=isPlainObject(out.dailyHistory)?out.dailyHistory:{};
+    out.mistakes=isPlainObject(out.mistakes)?out.mistakes:{};
+    out.quizStats={...defaultProgress.quizStats,...(isPlainObject(out.quizStats)?out.quizStats:{})};
+    out.quizStats.correct=Math.max(0,Number(out.quizStats.correct)||0);
+    out.quizStats.total=Math.max(out.quizStats.correct,Number(out.quizStats.total)||0);
+    out.customVocab=isPlainObject(out.customVocab)?out.customVocab:{};
+    out.sessions=Array.isArray(out.sessions)?out.sessions.filter(x=>isPlainObject(x)).slice(-150):[];
+    out.streakDates=Array.isArray(out.streakDates)?[...new Set(out.streakDates.filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(String(x))))].slice(-180):[];
+    out.dailyGoal=[5,10,15,20,30,50].includes(Number(out.dailyGoal))?Number(out.dailyGoal):10;
     return out;
   }
   function save(){
@@ -144,27 +170,39 @@
       };
     },
     starter(){ return (PEACH_DATA.kanji || []).map(x=>this.normalize(x.char,{})); },
+    validateRaw(raw,scope){
+      if(!isPlainObject(raw)) return false;
+      const size=Object.keys(raw).length;
+      if(scope==='joyo') return size===JLPT_TARGET_TOTAL;
+      return size>JLPT_TARGET_TOTAL;
+    },
     async load(scope='joyo', force=false){
       if(this.datasets[scope] && !force) return this.datasets[scope];
       const config=PEACH_DATA.kanjiSources?.[scope];
       if(!config) return this.starter();
       this.status[scope]='loading';
+      this.lastError=null;
       const cached=await cacheGet(scope);
-      if(cached?.data && !force && Date.now()-cached.savedAt < CACHE_TTL){
+      const cacheValid=cached?.data && this.validateRaw(cached.data,scope);
+      if(cacheValid && !force && Date.now()-Number(cached.savedAt||0) < CACHE_TTL){
         this.datasets[scope]=this.convert(cached.data,scope);
         this.status[scope]='cached';
         return this.datasets[scope];
       }
+      const controller=new AbortController();
+      const timer=setTimeout(()=>controller.abort(),FETCH_TIMEOUT);
       try {
-        const res=await fetch(config.url,{cache:'no-store'});
+        const res=await fetch(config.url,{cache:'no-store',signal:controller.signal});
         if(!res.ok) throw new Error(`HTTP ${res.status}`);
         const raw=await res.json();
+        if(!this.validateRaw(raw,scope)) throw new Error(`${scope} 데이터 개수/형식 검증 실패 (${Object.keys(raw||{}).length})`);
         this.datasets[scope]=this.convert(raw,scope);
         this.status[scope]='online';
         cacheSet(scope,{savedAt:Date.now(),data:raw});
         return this.datasets[scope];
       } catch(err){
-        if(cached?.data){
+        this.lastError=err?.name==='AbortError'?'데이터 서버 응답 시간이 초과됐어요.':String(err?.message||err);
+        if(cacheValid){
           this.datasets[scope]=this.convert(cached.data,scope);
           this.status[scope]='stale-cache';
           return this.datasets[scope];
@@ -173,7 +211,7 @@
         console.warn('Kanji data load failed:',err);
         this.datasets[scope]=this.starter();
         return this.datasets[scope];
-      }
+      } finally { clearTimeout(timer); }
     },
     convert(raw,scope='all'){
       const items=Object.entries(raw || {}).map(([char,data])=>this.normalize(char,data));
@@ -296,21 +334,31 @@
     return `<div class="empty loading-state"><div class="spinner"></div><h2>${esc(text)}</h2><p>처음 한 번만 불러오면 브라우저에 캐시해 다음부터 더 빨라져요.</p></div>`;
   }
 
-  function render(){
+  function showRenderError(app,err){
+    renderFailureCount++;
+    console.error('[Peach Japanese] 화면 렌더링 오류',err);
+    app.innerHTML=`<div class="empty error-state"><div style="font-size:48px">🍑</div><h2>화면을 불러오는 중 문제가 생겼어요</h2><p>학습 기록은 그대로 유지됩니다. 먼저 다시 시도하고, 계속되면 한자 캐시만 새로 불러와 보세요.</p><div class="hero-actions" style="justify-content:center"><button class="primary" id="retryRender">다시 시도</button><button class="ghost" id="resetKanjiCache">한자 캐시 새로고침</button></div><small>${esc(err?.message||'알 수 없는 오류')}</small></div>`;
+    $('#retryRender',app).onclick=()=>{renderFailureCount=0;render();};
+    $('#resetKanjiCache',app).onclick=async()=>{KanjiStore.datasets={};KanjiStore.audit=null;await KanjiStore.load('joyo',true);renderFailureCount=0;render();};
+  }
+  async function render(){
     updateNav(); const app=$('#app');
-    if(view==='home') renderHome(app);
-    if(view==='course') renderCourse(app);
-    if(view==='learn') renderLearn(app);
-    if(view==='kanji') renderKanji(app);
-    if(view==='vocab') renderVocab(app);
-    if(view==='grammar') renderGrammar(app);
-    if(view==='kana') renderKana(app);
-    if(view==='review') renderReview(app);
-    if(view==='weak') renderWeak(app);
-    if(view==='quiz') renderQuiz(app);
-    if(view==='stats') renderStats(app);
-    if(view==='backup') renderBackup(app);
-    if(view==='sources') renderSources(app);
+    try {
+      if(view==='home') await renderHome(app);
+      if(view==='course') await renderCourse(app);
+      if(view==='learn') await renderLearn(app);
+      if(view==='kanji') await renderKanji(app);
+      if(view==='vocab') await renderVocab(app);
+      if(view==='grammar') await renderGrammar(app);
+      if(view==='kana') await renderKana(app);
+      if(view==='review') await renderReview(app);
+      if(view==='weak') await renderWeak(app);
+      if(view==='quiz') await renderQuiz(app);
+      if(view==='stats') await renderStats(app);
+      if(view==='backup') await renderBackup(app);
+      if(view==='sources') await renderSources(app);
+      renderFailureCount=0;
+    } catch(err){ showRenderError(app,err); }
   }
 
   function weekDots(){
@@ -468,7 +516,7 @@
     app.innerHTML=`
       <section class="kanji-intro card">
         <div><p class="eyebrow">KANJI LIBRARY</p><h2>${kanjiUi.scope==='level'?`${kanjiUi.level} 추천 한자`:kanjiUi.scope==='joyo'?'상용한자 전체':'KANJIDIC 전체 사전'}</h2><p>${kanjiUi.scope==='all'?'일본어 표준 문자 집합에 수록된 폭넓은 한자를 검색합니다. JLPT 학습에는 상용한자/레벨 보기를 우선 추천해요.':'일상 일본어와 JLPT 공부에 우선순위가 높은 한자를 빠르게 찾고 복습할 수 있어요.'}</p></div>
-        <div class="dataset-badge"><b>${allCount.toLocaleString()}자</b><span>${kanjiStatusText(scopeKey)}</span></div>
+        <div class="dataset-badge"><b>${allCount.toLocaleString()}자</b><span>${kanjiStatusText(scopeKey)}</span>${KanjiStore.status[scopeKey]==='fallback'?`<button class="ghost tiny-retry" id="retryKanjiData">다시 불러오기</button>`:''}</div>
       </section>
       <div class="scope-tabs">
         <button class="${kanjiUi.scope==='level'?'active':''}" data-scope="level">JLPT 레벨</button>
@@ -485,12 +533,19 @@
       <div class="section-head"><div><h2>${items.length.toLocaleString()}자 찾음</h2><p>카드를 누르면 읽기·뜻·획수·빈도·메모·직접 쓰기를 볼 수 있어요.</p></div><span>${kanjiUi.page} / ${pages} 페이지</span></div>
       <section class="kanji-grid" id="kanjiGrid">${shown.map(kanjiCard).join('') || `<div class="empty">검색 결과가 없어요.</div>`}</section>
       ${pagination(kanjiUi.page,pages)}
-      <p class="data-note">※ JLPT는 공식 고정 한자 목록을 공개하지 않습니다. v7의 N5~N1은 상용한자 2,136자를 103/181/324/415/1,113자로 빠짐없이 나눈 학습용 참고 분류입니다. KANJIDIC 원 데이터의 뜻은 영어이며, 직접 큐레이션한 일부 기본 한자는 한국어 뜻을 함께 표시합니다.</p>`;
+      <p class="data-note">※ JLPT는 공식 고정 한자 목록을 공개하지 않습니다. v8의 N5~N1은 상용한자 2,136자를 103/181/324/415/1,113자로 빠짐없이 나눈 학습용 참고 분류입니다. KANJIDIC 원 데이터의 뜻은 영어이며, 직접 큐레이션한 일부 기본 한자는 한국어 뜻을 함께 표시합니다.</p>`;
 
+    const retryBtn=$('#retryKanjiData',app); if(retryBtn) retryBtn.onclick=async()=>{retryBtn.disabled=true;retryBtn.textContent='불러오는 중…';KanjiStore.datasets[scopeKey]=null;await KanjiStore.load(scopeKey,true);renderKanjiLoaded(app);};
     $$('[data-scope]',app).forEach(b=>b.onclick=()=>{kanjiUi.scope=b.dataset.scope;kanjiUi.page=1;renderKanji(app);});
     $$('[data-kanji-level]',app).forEach(b=>b.onclick=()=>{kanjiUi.level=b.dataset.kanjiLevel;progress.level=b.dataset.kanjiLevel;save();renderLevelButtons();kanjiUi.page=1;renderKanjiLoaded(app);});
     $$('[data-distribution-level]',app).forEach(b=>b.onclick=()=>{kanjiUi.scope='level';kanjiUi.level=b.dataset.distributionLevel;progress.level=b.dataset.distributionLevel;save();renderLevelButtons();kanjiUi.page=1;renderKanjiLoaded(app);window.scrollTo({top:180,behavior:'smooth'});});
-    $('#kanjiSearch').oninput=e=>{kanjiUi.query=e.target.value;kanjiUi.page=1;renderKanjiLoaded(app);setTimeout(()=>$('#kanjiSearch')?.focus(),0);};
+    {
+      const input=$('#kanjiSearch'); let searchTimer=null; let composing=false;
+      const applySearch=()=>{kanjiUi.query=input.value;kanjiUi.page=1;renderKanjiLoaded(app);setTimeout(()=>{const next=$('#kanjiSearch');if(next){next.focus();next.setSelectionRange(next.value.length,next.value.length);}},0);};
+      input.oncompositionstart=()=>{composing=true;};
+      input.oncompositionend=()=>{composing=false;clearTimeout(searchTimer);searchTimer=setTimeout(applySearch,80);};
+      input.oninput=()=>{if(composing)return;clearTimeout(searchTimer);searchTimer=setTimeout(applySearch,140);};
+    }
     $('#kanjiSort').onchange=e=>{kanjiUi.sort=e.target.value;kanjiUi.page=1;renderKanjiLoaded(app);};
     $('#randomKanji').onclick=()=>openKanji(items[Math.floor(Math.random()*items.length)]?.id,items);
     $$('.kanji-card',app).forEach(c=>c.onclick=()=>openKanji(c.dataset.id,KanjiStore.loaded(scopeKey)||[]));
@@ -579,9 +634,11 @@
     const start=e=>{drawing=true;const p=pos(e);ctx.beginPath();ctx.moveTo(p.x,p.y);e.preventDefault();};
     const move=e=>{if(!drawing)return;const p=pos(e);ctx.lineTo(p.x,p.y);ctx.stroke();e.preventDefault();};
     const end=()=>drawing=false;
-    canvas.onpointerdown=start; canvas.onpointermove=move; canvas.onpointerup=end; canvas.onpointerleave=end;
-    $('#clearCanvas').onclick=()=>{ctx.clearRect(0,0,canvas.width/ratio,canvas.height/ratio);};
-    $('#showGuide').onclick=()=>{guide=!guide;ctx.clearRect(0,0,canvas.width/ratio,canvas.height/ratio);if(guide){ctx.save();ctx.globalAlpha=.12;ctx.font='220px serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(char,(canvas.width/ratio)/2,150);ctx.restore();}};
+    canvas.style.touchAction='none';
+    canvas.onpointerdown=start; canvas.onpointermove=move; canvas.onpointerup=end; canvas.onpointercancel=end; canvas.onpointerleave=end;
+    const host=canvas.closest('.write-box')||document;
+    $('#clearCanvas',host).onclick=()=>{ctx.clearRect(0,0,canvas.width/ratio,canvas.height/ratio);};
+    $('#showGuide',host).onclick=()=>{guide=!guide;ctx.clearRect(0,0,canvas.width/ratio,canvas.height/ratio);if(guide){ctx.save();ctx.globalAlpha=.12;ctx.font='220px serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(char,(canvas.width/ratio)/2,150);ctx.restore();}};
   }
 
   function renderVocab(app){
@@ -674,7 +731,7 @@
     const due=dueItems();
     if(!due.length){app.innerHTML=`<div class="empty"><div style="font-size:48px">🌱</div><h2>밀린 복습이 없어요</h2><p>새 항목을 공부하면 기억 정도에 맞춰 다음 복습이 자동으로 잡혀요.</p><button class="primary" data-go-learn>새 항목 학습하기</button></div>`;$('[data-go-learn]').onclick=()=>setView('learn');return;}
     app.innerHTML=`<div class="section-head"><div><h2>${due.length}개가 다시 만날 시간이에요</h2><p>잊기 직전에 짧게 확인해서 기억을 이어갑니다.</p></div><button class="primary" id="startReview">복습 시작</button></div><section class="list">${due.map(x=>`<article class="card row-card"><div class="term jp">${x.char||x.word||x.pattern}</div><div class="reading">${x.type.toUpperCase()}</div><div class="meaning">${esc(x.meaningKo||x.meaning||x.meaningsEn?.[0]||'')}</div><span class="tag">DUE</span></article>`).join('')}</section>`;
-    $('#startReview').onclick=()=>{activeSession={items:shuffle(due),index:0,done:0};view='learn';render();};
+    $('#startReview').onclick=()=>{activeSession={items:shuffle(due),index:0,done:0,mode:'SRS 복습',daily:false};view='learn';render();};
   }
 
   async function renderWeak(app){
@@ -698,7 +755,9 @@
       ...levelVocab().filter(x=>x.meaning && x.reading).map(x=>({type:'vocab',...x}))
     ];
     const filtered=mode==='listening'?base.filter(x=>x.type==='vocab'):base;
-    quizSession={items:shuffle(filtered).slice(0,Math.min(count,filtered.length)),index:0,score:0,answered:false,mode,results:[]};
+    const items=shuffle(filtered).slice(0,Math.min(count,filtered.length));
+    quizSession=items.length?{items,index:0,score:0,answered:false,mode,results:[]}:null;
+    return items.length;
   }
 
   async function renderQuiz(app){
@@ -720,8 +779,10 @@
       </section>`;
       $$('[data-quiz-mode]',app).forEach(b=>b.onclick=()=>{
         const mode=b.dataset.quizMode;
-        if(mode==='weak'){const src=weakItems().filter(x=>x.type==='kanji'||x.type==='vocab');startQuiz('weak',10,src);}
-        else startQuiz(mode,10);
+        let started=0;
+        if(mode==='weak'){const src=weakItems().filter(x=>x.type==='kanji'||x.type==='vocab');started=startQuiz('weak',10,src);}
+        else started=startQuiz(mode,10);
+        if(!started){alert('출제할 학습 데이터가 아직 없어요. 한자 데이터를 다시 불러오거나 다른 레벨을 선택해 주세요.');return;}
         renderQuiz(app);
       });
       return;
@@ -831,7 +892,7 @@
     </section>`;
     $('#exportBackup').onclick=()=>{
       progress.lastBackupAt=new Date().toISOString();save();
-      downloadText(`peach-japanese-backup-${today()}.json`,JSON.stringify({app:'Peach Japanese',version:7,exportedAt:new Date().toISOString(),progress},null,2));
+      downloadText(`peach-japanese-backup-${today()}.json`,JSON.stringify({app:'Peach Japanese',version:8,exportedAt:new Date().toISOString(),progress},null,2));
     };
     $('#backupGoal').onchange=e=>{progress.dailyGoal=Number(e.target.value);save();};
     $('#importBackup').onchange=async e=>{
@@ -846,7 +907,7 @@
 
   function renderSources(app){
     title('데이터 출처','Sources & licence');
-    app.innerHTML=`<section class="card sources-card"><p class="eyebrow">KANJI DATA</p><h2>어디서 가져온 데이터인가요?</h2><p>복숭아 일본어 v7의 대량 한자 사전은 EDRDG의 KANJIDIC 계열 데이터를 JSON으로 변환한 공개 데이터셋을 브라우저에서 불러옵니다. 앱에서는 WaniKani 파생 필드는 사용하지 않고, 글자·획수·학교 학년·빈도·일본어 읽기·KANJIDIC 뜻 같은 핵심 필드만 사용합니다.</p><div class="source-list"><div><b>EDRDG · KANJIDIC2</b><span>한자 읽기·뜻·획수·빈도 등의 원 데이터</span><code>CC BY-SA 4.0</code></div><div><b>davidluzgouveia/kanji-data</b><span>KANJIDIC 기반 JSON 변환 및 JLPT 참고 분류</span><code>GitHub 공개 데이터</code></div><div><b>JLPT 공식 안내</b><span>2010년 이후 공식 고정 어휘·한자 목록은 공개하지 않음</span><code>레벨은 참고용</code></div><div><b>일본어 한자 공부방</b><span>N5 103 / N4 181 / N3 324 / N2 415 / N1 1,113의 개수 분포만 UX 참고</span><code>목록·해설 미복제</code></div></div><p class="data-note">상세 저작권·출처 문구는 함께 제공되는 DATA-LICENSE.md를 확인하세요. 원 데이터의 한국어 번역이 공식 제공되는 것은 아니므로, v7에서 한국어 뜻은 직접 큐레이션된 기본 한자에 우선 표시하고 나머지는 KANJIDIC 영문 뜻을 명확히 구분해 보여줍니다.</p></section>`;
+    app.innerHTML=`<section class="card sources-card"><p class="eyebrow">KANJI DATA</p><h2>어디서 가져온 데이터인가요?</h2><p>복숭아 일본어 v8의 대량 한자 사전은 EDRDG의 KANJIDIC 계열 데이터를 JSON으로 변환한 공개 데이터셋을 브라우저에서 불러옵니다. 앱에서는 WaniKani 파생 필드는 사용하지 않고, 글자·획수·학교 학년·빈도·일본어 읽기·KANJIDIC 뜻 같은 핵심 필드만 사용합니다.</p><div class="source-list"><div><b>EDRDG · KANJIDIC2</b><span>한자 읽기·뜻·획수·빈도 등의 원 데이터</span><code>CC BY-SA 4.0</code></div><div><b>davidluzgouveia/kanji-data</b><span>KANJIDIC 기반 JSON 변환 및 JLPT 참고 분류</span><code>GitHub 공개 데이터</code></div><div><b>JLPT 공식 안내</b><span>2010년 이후 공식 고정 어휘·한자 목록은 공개하지 않음</span><code>레벨은 참고용</code></div><div><b>일본어 한자 공부방</b><span>N5 103 / N4 181 / N3 324 / N2 415 / N1 1,113의 개수 분포만 UX 참고</span><code>목록·해설 미복제</code></div></div><p class="data-note">상세 저작권·출처 문구는 함께 제공되는 DATA-LICENSE.md를 확인하세요. 원 데이터의 한국어 번역이 공식 제공되는 것은 아니므로, v8에서 한국어 뜻은 직접 큐레이션된 기본 한자에 우선 표시하고 나머지는 KANJIDIC 영문 뜻을 명확히 구분해 보여줍니다.</p></section>`;
   }
 
   function openMenu(){ $('#sidebar').classList.add('open'); $('#overlay').classList.add('show'); }
@@ -861,7 +922,10 @@
     };
     window.addEventListener('appinstalled',()=>{installPrompt=null;if(btn)btn.hidden=true;});
     if('serviceWorker' in navigator){
-      window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+      window.addEventListener('load',async()=>{
+        try{const reg=await navigator.serviceWorker.register('./sw.js');await reg.update();}
+        catch(err){console.warn('[Peach Japanese] Service Worker 등록 실패',err);}
+      });
     }
   }
 

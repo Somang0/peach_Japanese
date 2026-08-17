@@ -43,7 +43,7 @@ The Korean meanings, short explanations and example sentences in the built-in N5
 Related words added by a learner from the kanji detail screen retain the JMdict/kanjiapi source context and may display an English gloss when no Korean gloss is available.
 
 
-## JLPT 학습용 분포 (v7)
+## JLPT 학습용 분포 (v7+)
 
 - 레벨별 목표 개수: N5 103 / N4 181 / N3 324 / N2 415 / N1 1,113 = 총 2,136자
 - 위 **개수 분포**는 일본어 한자 공부방(nihongokanji.com)의 공개 안내를 UX 참고값으로 확인했습니다.
