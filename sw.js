@@ -1,4 +1,4 @@
-const CACHE='peach-japanese-v9-debug-wordbook-v2-appshell';
+const CACHE='peach-japanese-v9-debug-wordbook-final-20260902';
 const APP=[
   './',
   './index.html',

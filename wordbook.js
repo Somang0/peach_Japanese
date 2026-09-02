@@ -5,7 +5,10 @@
   const $=(s,e=document)=>e.querySelector(s);
   const $$=(s,e=document)=>[...e.querySelectorAll(s)];
   const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
-  const today=()=>new Date().toISOString().slice(0,10);
+  const today=()=>{
+    const d=new Date(), p=n=>String(n).padStart(2,'0');
+    return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`;
+  };
 
   let state={
     index:0,status:{},notes:{},level:'ALL',query:'',mode:'browse',
@@ -13,6 +16,15 @@
     session:null
   };
   let kanjiMap=null;
+  let openJlptWords=[];
+  let openJlptLoading=false;
+  let openJlptLoaded=false;
+  const OPENJLPT_CACHE='peachWordbookOpenJLPTv1';
+  const OPENJLPT_URLS=[
+    ['N5','https://raw.githubusercontent.com/evanclan/OpenJLPT/main/data/json/vocab/n5.json'],
+    ['N4','https://raw.githubusercontent.com/evanclan/OpenJLPT/main/data/json/vocab/n4.json'],
+    ['N3','https://raw.githubusercontent.com/evanclan/OpenJLPT/main/data/json/vocab/n3.json']
+  ];
 
   function loadState(){
     try{
@@ -42,15 +54,93 @@
     return kanjiMap||{};
   }
 
+
+  function normalizeOpenJlptRow(x,level,idx){
+    const rawWord=String(x.word||'').trim();
+    if(!rawWord) return [];
+    const forms=rawWord.includes('/') ? rawWord.split('/').map(s=>s.trim()).filter(Boolean) : [rawWord];
+    return forms.map((word,j)=>{
+      const kanaOnly=/^[\u3040-\u30ffー・]+$/.test(word);
+      const reading=String(x.reading||'').trim() || (kanaOnly?word:'');
+      const en=(Array.isArray(x.meanings)?x.meanings:[]).filter(Boolean).join('; ');
+      return {
+        id:`oj-${level.toLowerCase()}-${idx}-${j}-${word}-${reading}`,
+        level,
+        word,
+        reading,
+        meaning: en ? `영문 뜻 · ${en}` : '뜻 확인 필요',
+        meaningEn: en,
+        koreanVerified:false,
+        source:'OpenJLPT',
+        parts:[...word].filter(c=>/[\u3400-\u9fff々]/.test(c)).map(c=>[c,'']),
+        memory:'',
+        example:'',
+        exampleReading:'',
+        exampleKo:''
+      };
+    });
+  }
+
+  async function loadOpenJlpt(){
+    if(openJlptLoaded || openJlptLoading) return;
+    openJlptLoading=true;
+    try{
+      try{
+        const cached=JSON.parse(localStorage.getItem(OPENJLPT_CACHE)||'null');
+        if(cached?.version==='2026-09-02' && Array.isArray(cached.words) && cached.words.length>1000){
+          openJlptWords=cached.words;
+          openJlptLoaded=true;
+          openJlptLoading=false;
+          return;
+        }
+      }catch{}
+
+      const all=[];
+      for(const [level,url] of OPENJLPT_URLS){
+        const res=await fetch(url,{cache:'force-cache'});
+        if(!res.ok) throw new Error(`OpenJLPT ${level} ${res.status}`);
+        const rows=await res.json();
+        rows.forEach((x,i)=>all.push(...normalizeOpenJlptRow(x,level,i)));
+      }
+
+      const uniq=new Map();
+      all.forEach(x=>{
+        const k=`${x.word}|${x.reading}`;
+        if(!uniq.has(k)) uniq.set(k,x);
+      });
+      openJlptWords=[...uniq.values()];
+      openJlptLoaded=true;
+
+      try{
+        localStorage.setItem(OPENJLPT_CACHE,JSON.stringify({
+          version:'2026-09-02',
+          words:openJlptWords
+        }));
+      }catch{}
+    }catch(err){
+      console.warn('[Peach Wordbook] OpenJLPT expansion unavailable:',err);
+      openJlptLoaded=false;
+    }finally{
+      openJlptLoading=false;
+    }
+  }
+
   function siteWords(){
     const base=(window.PEACH_DATA?.vocab||[]).map((x,i)=>({
       id:x.id||`site-${i}`, level:x.level||'N3', word:x.word, reading:x.reading||'',
       meaning:x.meaning||'', example:x.example||'', exampleKo:x.exampleKo||'',
-      parts:[...String(x.word||'')].filter(c=>/[\u3400-\u9fff]/.test(c)).map(c=>[c,'']),
+      koreanVerified:!!x.meaning, source:'Peach',
+      parts:[...String(x.word||'')].filter(c=>/[\u3400-\u9fff々]/.test(c)).map(c=>[c,'']),
       memory:''
     }));
-    const add=window.PEACH_WORDBOOK_DATA||[];
-    return [...new Map([...add,...base].filter(x=>x.word).map(x=>[`${x.word}|${x.reading}`,x])).values()];
+    const curated=(window.PEACH_WORDBOOK_DATA||[]).map(x=>({
+      ...x, koreanVerified:true, source:'검수 핵심'
+    }));
+    const map=new Map();
+    [...base,...openJlptWords,...curated].filter(x=>x.word).forEach(x=>{
+      map.set(`${x.word}|${x.reading||''}`,x);
+    });
+    return [...map.values()];
   }
 
   function filtered(){
@@ -158,6 +248,7 @@
       <div class="wb-word">${esc(x.word)}</div>
       <div class="wb-reading">${esc(x.reading||'')}</div>
       <div class="wb-meaning">${esc(x.meaning||'뜻 정보 없음')}</div>
+        <div class="wb-hint">${x.koreanVerified===false?'공개 원자료의 영문 뜻 · 한국어 검수 대기':'한국어 뜻 검수 핵심'}</div>
       <section class="wb-section"><h3>漢字の組み合わせ · 한자 구성</h3><div class="wb-parts">${parts}</div></section>
       ${x.memory?`<section class="wb-section"><h3>기억 연결</h3><div class="wb-memory">${esc(x.memory)}</div></section>`:''}
       ${x.example?`<section class="wb-section"><h3>예문</h3>
@@ -295,7 +386,11 @@
   }
 
   function openWordbook(){
-    state.index=0; state.session=null; saveState(); render();
+    state.index=0; state.session=null; saveState();
+    render();
+    loadOpenJlpt().then(()=>{
+      if($('#peachWordbookTab')?.classList.contains('active')) render();
+    });
     window.scrollTo({top:0,behavior:'smooth'});
   }
   function bindNativeExit(){

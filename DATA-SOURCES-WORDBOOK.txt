@@ -1,0 +1,6 @@
+데이터 출처 및 라이선스 안내
+
+- JLPT는 현행 시험의 공식 고정 어휘 목록을 공개하지 않습니다.
+- OpenJLPT는 Waller 계열 학습 분류와 KANJIDIC/JMdict/Tatoeba 계열 공개 데이터를 사용합니다.
+- OpenJLPT README 기준 dataset/code는 CC BY-SA 4.0이며 세부 조건은 해당 저장소 NOTICE.md를 따릅니다.
+- Peach Japanese의 한국어 검수 핵심 데이터와 공개 확장 영문 뜻은 화면에서 구분해 표시합니다.
