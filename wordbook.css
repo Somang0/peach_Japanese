@@ -1,0 +1,83 @@
+
+/* Peach Japanese · Wordbook plugin */
+.wordbook-shell{max-width:980px;margin:0 auto}
+.wordbook-head{display:flex;gap:16px;align-items:end;justify-content:space-between;margin-bottom:18px;flex-wrap:wrap}
+.wordbook-head h2{margin:0;font-size:28px}
+.wordbook-head p{margin:6px 0 0;color:var(--muted,#7b7471)}
+.wordbook-controls{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+.wordbook-controls input,.wordbook-controls select{border:1px solid var(--line,#e8ded8);border-radius:14px;padding:12px 14px;background:var(--card,#fff);color:inherit}
+.wordbook-controls input{min-width:240px;flex:1}
+.wb-progress{padding:12px 14px;border-radius:16px;background:var(--soft,#fff3ef);margin-bottom:16px;font-size:14px}
+.wb-card{background:var(--card,#fff);border:1px solid var(--line,#eadfd9);border-radius:26px;padding:28px;box-shadow:0 12px 34px rgba(90,55,45,.07)}
+.wb-level{display:inline-flex;padding:5px 9px;border-radius:999px;background:var(--soft,#fff3ef);font-size:12px;font-weight:700}
+.wb-word{text-align:center;margin:12px 0 0;font-family:"Yu Mincho","Hiragino Mincho ProN",serif;font-size:54px;line-height:1.15}
+.wb-reading{text-align:center;font-size:18px;color:var(--muted,#756d69);margin-top:5px}
+.wb-meaning{text-align:center;font-size:24px;font-weight:800;margin:8px 0 20px}
+.wb-section{border-top:1px solid var(--line,#eee2dc);padding-top:18px;margin-top:18px}
+.wb-section h3{font-size:14px;margin:0 0 12px;color:var(--muted,#7b7471)}
+.wb-parts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.wb-part{border:1px solid var(--line,#eadfd9);border-radius:18px;padding:14px}
+.wb-part-char{font-size:32px;font-family:"Yu Mincho","Hiragino Mincho ProN",serif}
+.wb-part small{display:block;color:var(--muted,#756d69);margin-top:4px}
+.wb-readings{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.wb-reading-chip{background:var(--soft,#fff7f4);border-radius:12px;padding:9px 10px;font-size:13px}
+.wb-memory{font-size:16px;line-height:1.75;background:var(--soft,#fff7f4);border-radius:16px;padding:14px 16px}
+.wb-example{font-size:18px;line-height:1.8;font-family:"Yu Mincho","Hiragino Mincho ProN",serif}
+.wb-example-reading,.wb-example-ko{margin-top:6px;color:var(--muted,#746d69);font-size:14px}
+.wb-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:20px}
+.wb-actions button,.wb-nav button{border:0;border-radius:14px;padding:12px 15px;font-weight:750;cursor:pointer}
+.wb-actions .wb-status{background:var(--soft,#fff0eb)}
+.wb-actions .selected{outline:2px solid var(--peach-strong,#ff806c)}
+.wb-speak{background:#fff;border:1px solid var(--line,#eadfd9)!important}
+.wb-nav{display:flex;justify-content:space-between;gap:12px;margin-top:14px}
+.wb-nav button{flex:1;background:var(--card,#fff);border:1px solid var(--line,#eadfd9)}
+.wb-mini-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-top:18px}
+.wb-mini{background:var(--card,#fff);border:1px solid var(--line,#eadfd9);border-radius:16px;padding:13px;text-align:left;cursor:pointer;color:inherit}
+.wb-mini b{font-size:21px;font-family:"Yu Mincho","Hiragino Mincho ProN",serif}
+.wb-mini small{display:block;color:var(--muted,#756d69);margin-top:3px}
+.wb-empty{text-align:center;padding:45px;color:var(--muted,#756d69)}
+.wb-tab-icon{font-family:serif}
+@media(max-width:700px){
+  .wb-card{padding:20px;border-radius:22px}
+  .wb-word{font-size:46px}
+  .wb-readings{grid-template-columns:1fr}
+  .wordbook-controls input{min-width:100%}
+  .wb-mini-list{grid-template-columns:1fr 1fr}
+}
+
+
+/* v2 study mode */
+.wb-topline{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.wb-mode-tabs{display:flex;gap:7px;flex-wrap:wrap}
+.wb-mode-tabs button{border:1px solid var(--line,#eadfd9);background:var(--card,#fff);border-radius:999px;padding:9px 12px;cursor:pointer;font-weight:700}
+.wb-mode-tabs button.active{background:var(--soft,#fff0eb);outline:2px solid var(--peach-strong,#ff806c)}
+.wb-daily{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;padding:14px;border:1px solid var(--line,#eadfd9);border-radius:18px;background:var(--card,#fff);margin-bottom:14px}
+.wb-progressbar{height:9px;background:var(--soft,#f7ebe6);border-radius:99px;overflow:hidden;margin-top:8px}
+.wb-progressbar i{display:block;height:100%;background:var(--peach-strong,#ff806c);border-radius:99px}
+.wb-flip{perspective:1100px;cursor:pointer}
+.wb-flip-inner{position:relative;transition:transform .45s;transform-style:preserve-3d;min-height:330px}
+.wb-flip.revealed .wb-flip-inner{transform:rotateY(180deg)}
+.wb-face{backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.wb-back{position:absolute;inset:0;transform:rotateY(180deg)}
+.wb-hint{text-align:center;color:var(--muted,#756d69);font-size:13px;margin:10px 0}
+.wb-quiz-word{text-align:center;font-size:60px;font-family:"Yu Mincho","Hiragino Mincho ProN",serif;margin:34px 0 16px}
+.wb-quiz-reading{text-align:center;font-size:20px;color:var(--muted,#756d69)}
+.wb-radical-line{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.wb-radical-chip{padding:8px 10px;border-radius:12px;background:var(--soft,#fff7f4);font-size:13px}
+.wb-note{width:100%;min-height:92px;resize:vertical;border:1px solid var(--line,#eadfd9);border-radius:14px;padding:12px 13px;background:var(--card,#fff);color:inherit;font:inherit;box-sizing:border-box}
+.wb-note-actions{display:flex;justify-content:flex-end;margin-top:8px}
+.wb-note-actions button{border:0;border-radius:12px;padding:9px 12px;font-weight:700;cursor:pointer}
+.wb-rating{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:16px}
+.wb-rating button{border:0;border-radius:14px;padding:13px 8px;font-weight:800;cursor:pointer}
+.wb-rating .again{background:#fff0ef}.wb-rating .hard{background:#fff7df}.wb-rating .good{background:#eaf8ef}
+.wb-session-end{text-align:center;padding:44px 24px}
+.wb-session-end .big{font-size:54px}
+.wb-session-stats{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:18px}
+.wb-session-stats span{padding:10px 13px;border-radius:14px;background:var(--soft,#fff3ef)}
+@media(max-width:700px){
+  .wb-rating{grid-template-columns:1fr}
+  .wb-daily{grid-template-columns:1fr}
+  .wb-flip-inner{min-height:360px}
+}
+
+@media(max-width:780px){.bottom-nav{grid-template-columns:repeat(6,1fr)!important}.bottom-nav button{min-width:0}}
